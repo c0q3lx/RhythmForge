@@ -25,6 +25,7 @@ import {
   clearLocalCache,
   enqueueSyncOp,
   getOrCreateDeviceId,
+  isStaticOnlyMode,
   loadCachedPresets,
   loadSyncQueue,
   loadWorkingState,
@@ -191,9 +192,13 @@ export default function App() {
       setPendingSyncCount(result.pendingCount);
       setIsOffline(result.offline);
       if (!silent) {
-        showToast(result.offline ? 'オフラインのためローカルキャッシュを表示しています' : 'クラウドと同期しました', {
-          tone: result.offline ? 'neutral' : 'success',
-        });
+        if (result.staticOnly) {
+          showToast('ローカル保存モードで動作中です（URLハッシュ #set= で共有可能）', { tone: 'neutral' });
+        } else {
+          showToast(result.offline ? 'オフラインのためローカルキャッシュを表示しています' : 'クラウドと同期しました', {
+            tone: result.offline ? 'neutral' : 'success',
+          });
+        }
       }
     } finally {
       setIsSyncing(false);
@@ -398,6 +403,17 @@ export default function App() {
       updatedAt: now,
     };
 
+    if (isStaticOnlyMode()) {
+      const nextList = [optimistic, ...userPresets.filter((p) => p.id !== optimistic.id)];
+      setUserPresets(nextList);
+      saveCachedPresets(nextList);
+      setActivePreset(optimistic);
+      setBaselineState(cloneState(optimistic.state));
+      setIsSavingPreset(false);
+      showToast('ローカルに上書き保存しました', { tone: 'success' });
+      return;
+    }
+
     try {
       const updated = await apiUpdatePreset(activePreset.id, {
         deviceId,
@@ -441,6 +457,16 @@ export default function App() {
         tags: data.tags,
         updatedAt: now,
       };
+      if (isStaticOnlyMode()) {
+        const nextList = [optimistic, ...userPresets.filter((p) => p.id !== optimistic.id)];
+        setUserPresets(nextList);
+        saveCachedPresets(nextList);
+        if (activePreset?.id === optimistic.id) setActivePreset(optimistic);
+        setSaveModalOpen(false);
+        setIsSavingPreset(false);
+        showToast('プリセット情報を更新しました', { tone: 'success' });
+        return;
+      }
       try {
         const updated = await apiUpdatePreset(editingPreset.id, {
           deviceId,
@@ -468,6 +494,32 @@ export default function App() {
       } finally {
         setIsSavingPreset(false);
       }
+      return;
+    }
+
+    if (isStaticOnlyMode()) {
+      const localId = crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : `loc_${Date.now()}`;
+      const localRecord: PresetRecord = {
+        id: localId,
+        deviceId,
+        name: data.name,
+        note: data.note,
+        tags: data.tags,
+        state: cloneState(state),
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        source: 'local',
+        isPendingSync: false,
+      };
+      const nextList = [localRecord, ...userPresets];
+      setUserPresets(nextList);
+      saveCachedPresets(nextList);
+      setActivePreset(localRecord);
+      setBaselineState(cloneState(localRecord.state));
+      setSaveModalOpen(false);
+      setIsSavingPreset(false);
+      showToast('ブラウザに保存しました', { tone: 'success' });
       return;
     }
 
@@ -527,6 +579,11 @@ export default function App() {
     saveCachedPresets(nextList);
     if (activePreset && targetIds.has(activePreset.id)) {
       setActivePreset(null);
+    }
+
+    if (isStaticOnlyMode()) {
+      showToast(`${targets.length} 件のプリセットを削除しました`, { tone: 'success' });
+      return;
     }
 
     let failed = 0;
@@ -708,7 +765,7 @@ export default function App() {
               onClick={openSaveNewModal}
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-500 text-[#0B0D12] hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
             >
-              クラウド保存
+              {isStaticOnlyMode() ? '保存' : 'クラウド保存'}
             </button>
           </div>
         </div>
@@ -1154,7 +1211,7 @@ export default function App() {
             onSharePreset={(preset) =>
               setShareModalTarget({
                 name: preset.name,
-                cloudId: preset.source !== 'builtin' ? preset.id : null,
+                cloudId: !isStaticOnlyMode() && preset.source !== 'builtin' && preset.source !== 'local' ? preset.id : null,
                 state: preset.state,
               })
             }

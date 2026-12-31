@@ -9,6 +9,19 @@ const STORAGE_KEYS = {
   workingState: 'rhythmforge_working_state_v1',
 };
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export function isStaticOnlyMode(): boolean {
+  if (API_BASE_URL) return false;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.github.io');
+}
+
+function buildApiUrl(path: string): string {
+  return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
+}
+
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -143,7 +156,7 @@ export async function apiFetchPresets(deviceId: string, updatedSince?: string | 
   if (updatedSince) {
     params.set('updated_since', updatedSince);
   }
-  const res = await fetch(`/api/presets?${params.toString()}`);
+  const res = await fetch(buildApiUrl(`/api/presets?${params.toString()}`));
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'クラウド同期に失敗しました。' }));
     throw new Error(err.error || 'クラウド同期に失敗しました。');
@@ -152,7 +165,10 @@ export async function apiFetchPresets(deviceId: string, updatedSince?: string | 
 }
 
 export async function apiFetchPresetById(id: string): Promise<PresetRecord> {
-  const res = await fetch(`/api/presets/${encodeURIComponent(id)}`);
+  if (isStaticOnlyMode()) {
+    throw new Error('静的ホスティング（GitHub Pages）モードでは共有ID復元は外部API設定時のみ利用できます。URLハッシュ（#set=）共有をご利用ください。');
+  }
+  const res = await fetch(buildApiUrl(`/api/presets/${encodeURIComponent(id)}`));
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'プリセットの取得に失敗しました。' }));
     throw new Error(err.error || 'プリセットが見つかりません。');
@@ -173,7 +189,7 @@ export async function apiCreatePreset(preset: {
   tags: string[];
   state: RhythmState;
 }): Promise<PresetRecord> {
-  const res = await fetch('/api/presets', {
+  const res = await fetch(buildApiUrl('/api/presets'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(preset),
@@ -195,7 +211,7 @@ export async function apiUpdatePreset(
   id: string,
   payload: { deviceId: string; name?: string; note?: string; tags?: string[]; state?: RhythmState }
 ): Promise<PresetRecord> {
-  const res = await fetch(`/api/presets/${encodeURIComponent(id)}`, {
+  const res = await fetch(buildApiUrl(`/api/presets/${encodeURIComponent(id)}`), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -214,7 +230,7 @@ export async function apiUpdatePreset(
 }
 
 export async function apiDeletePreset(id: string, deviceId: string): Promise<void> {
-  const res = await fetch(`/api/presets/${encodeURIComponent(id)}?deviceId=${encodeURIComponent(deviceId)}`, {
+  const res = await fetch(buildApiUrl(`/api/presets/${encodeURIComponent(id)}?deviceId=${encodeURIComponent(deviceId)}`), {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceId }),
@@ -226,6 +242,7 @@ export async function apiDeletePreset(id: string, deviceId: string): Promise<voi
 }
 
 export async function flushSyncQueue(deviceId: string): Promise<{ processed: number; remaining: number }> {
+  if (isStaticOnlyMode()) return { processed: 0, remaining: 0 };
   const queue = loadSyncQueue();
   if (queue.length === 0) return { processed: 0, remaining: 0 };
 
@@ -270,8 +287,12 @@ export async function syncWithCloud(deviceId: string): Promise<{
   presets: PresetRecord[];
   pendingCount: number;
   offline: boolean;
+  staticOnly?: boolean;
 }> {
   const cached = loadCachedPresets();
+  if (isStaticOnlyMode()) {
+    return { presets: cached, pendingCount: 0, offline: false, staticOnly: true };
+  }
   try {
     await flushSyncQueue(deviceId);
     const pendingIds = new Set(loadSyncQueue().map((q) => q.presetId));
@@ -306,8 +327,8 @@ export async function syncWithCloud(deviceId: string): Promise<{
 
     saveCachedPresets(merged);
     setLastSyncTime(serverTime);
-    return { presets: merged, pendingCount: pendingIds.size, offline: false };
+    return { presets: merged, pendingCount: pendingIds.size, offline: false, staticOnly: false };
   } catch {
-    return { presets: cached, pendingCount: loadSyncQueue().length, offline: true };
+    return { presets: cached, pendingCount: loadSyncQueue().length, offline: true, staticOnly: false };
   }
 }

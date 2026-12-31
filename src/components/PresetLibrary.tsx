@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { PresetRecord } from '../types/rhythm';
 import { formatRelativeDate } from '../utils/rhythmUtils';
+import { isStaticOnlyMode } from '../services/storageService';
 
 interface PresetLibraryProps {
   builtInPresets: PresetRecord[];
@@ -52,6 +53,7 @@ export function PresetLibrary({
   onResetLocalCache,
   onOpenSaveNew,
 }: PresetLibraryProps) {
+  const staticOnly = isStaticOnlyMode();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -119,7 +121,9 @@ export function PresetLibrary({
       <div className="bg-[#131720] border border-[#232A38] rounded-xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-white">プリセット管理 & クラウド同期</h2>
+            <h2 className="text-base font-semibold text-white">
+              {staticOnly ? 'プリセット管理（ローカル保存）' : 'プリセット管理 & クラウド同期'}
+            </h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400">
               <span>ログイン不要</span>
               <span aria-hidden="true">·</span>
@@ -127,10 +131,14 @@ export function PresetLibrary({
                 端末ID {deviceId.slice(0, 8)}
               </span>
               <span aria-hidden="true">·</span>
-              <span className={isOffline ? 'text-amber-400' : 'text-emerald-400'}>
-                {isOffline ? 'オフライン（キャッシュ利用中）' : 'クラウド接続中'}
+              <span className={staticOnly ? 'text-sky-400' : isOffline ? 'text-amber-400' : 'text-emerald-400'}>
+                {staticOnly
+                  ? 'ブラウザ保存 + URL共有 (#set=)'
+                  : isOffline
+                  ? 'オフライン（キャッシュ利用中）'
+                  : 'クラウド接続中'}
               </span>
-              {pendingSyncCount > 0 && (
+              {!staticOnly && pendingSyncCount > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-amber-300 tabular-nums">同期待ち {pendingSyncCount} 件</span>
@@ -140,15 +148,17 @@ export function PresetLibrary({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0E1118] border border-[#2A3346] text-slate-200 hover:border-amber-400/60 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              今すぐ同期
-            </button>
+            {!staticOnly && (
+              <button
+                type="button"
+                onClick={onSyncNow}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0E1118] border border-[#2A3346] text-slate-200 hover:border-amber-400/60 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                今すぐ同期
+              </button>
+            )}
             <button
               type="button"
               onClick={onExportJson}
@@ -181,7 +191,7 @@ export function PresetLibrary({
 
         {/* Search, Share ID input, and Tag filters */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4 border-t border-[#232A38]">
-          <div className="lg:col-span-6 relative">
+          <div className={staticOnly ? 'lg:col-span-12 relative' : 'lg:col-span-6 relative'}>
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -192,23 +202,25 @@ export function PresetLibrary({
             />
           </div>
 
-          <form onSubmit={handleFetchShareId} className="lg:col-span-6 flex items-center gap-2">
-            <input
-              type="text"
-              value={shareIdInput}
-              onChange={(e) => setShareIdInput(e.target.value)}
-              placeholder="他端末の共有IDを入力して復元"
-              className="flex-1 px-3 py-2 rounded-lg bg-[#0E1118] border border-[#2A3346] text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-            />
-            <button
-              type="submit"
-              disabled={isLoadingShareId || !shareIdInput.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-amber-500 text-[#0B0D12] hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              復元
-            </button>
-          </form>
+          {!staticOnly && (
+            <form onSubmit={handleFetchShareId} className="lg:col-span-6 flex items-center gap-2">
+              <input
+                type="text"
+                value={shareIdInput}
+                onChange={(e) => setShareIdInput(e.target.value)}
+                placeholder="他端末の共有IDを入力して復元"
+                className="flex-1 px-3 py-2 rounded-lg bg-[#0E1118] border border-[#2A3346] text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="submit"
+                disabled={isLoadingShareId || !shareIdInput.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-amber-500 text-[#0B0D12] hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                復元
+              </button>
+            </form>
+          )}
         </div>
 
         {/* Interactive tag filter buttons */}
