@@ -1,0 +1,6 @@
+{
+  "name": "RhythmForge Pro",
+  "description": "高精度サブディビジョン、5チャンネル音価別ミキサー、変拍子シーケンス、予備拍、認証不要クラウド同期を備えたスタジオ品質メトロノーム",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
